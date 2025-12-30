@@ -1,12 +1,11 @@
-// server.mjs — IG (legacy) + YouTube (yt-dlp com tmp + fallback)
+// server.mjs — versão só Instagram, com logs de diagnóstico
 import express from "express";
 import axios from "axios";
 import { JSDOM } from "jsdom";
 import path from "path";
 import { fileURLToPath } from "url";
-import fs from "fs";
-import os from "os";
-import { spawn } from "child_process";
+
+console.log("Iniciando servidor Instagram...");
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,15 +13,7 @@ const __dirname = path.dirname(__filename);
 const app = express();
 const PORT = Number(process.env.PORT || 3000);
 
-/* ----------------- Logs básicos ----------------- */
-process.on("unhandledRejection", (err) =>
-  console.error("unhandledRejection:", err)
-);
-process.on("uncaughtException", (err) =>
-  console.error("uncaughtException:", err)
-);
-
-/* ----------------- IG: headers (versão que funciona) ----------------- */
+/** Headers mais realistas (imitando navegador) */
 const IG_HEADERS = {
   "User-Agent":
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
@@ -41,14 +32,30 @@ const IG_HEADERS = {
   "sec-ch-ua-platform": '"Windows"',
 };
 
-/* ----------------- Static & Health ----------------- */
+// logs de erro globais (pra nada morrer silencioso)
+process.on("unhandledRejection", (err) =>
+  console.error("unhandledRejection:", err)
+);
+process.on("uncaughtException", (err) =>
+  console.error("uncaughtException:", err)
+);
+
+// arquivos estáticos
 app.use(express.static(path.join(__dirname, "public")));
 app.get("/health", (_req, res) => res.send("ok"));
 app.get("/", (_req, res) =>
   res.sendFile(path.join(__dirname, "public", "index.html"))
 );
 
-/* ----------------- Download genérico (IG por padrão) ----------------- */
+// healthcheck
+app.get("/health", (_req, res) => res.send("ok"));
+
+// home
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(__dirname, "public", "index.html"));
+});
+
+/** Rota de download (apenas Instagram) */
 app.get("/download", async (req, res) => {
   try {
     const postUrl = req.query.url;
@@ -62,15 +69,20 @@ app.get("/download", async (req, res) => {
     }
 
     const normalized = normalizePostUrl(postUrl);
+    console.log("Download IG solicitado:", normalized);
+
     const videoUrl = await findVideoUrl(normalized);
 
     if (!videoUrl) {
+      console.log("Nenhum vídeo encontrado para:", normalized);
       return res
         .status(404)
         .send(
           "Não encontrei o vídeo (post privado, sem metatags de mídia, ou layout mudou). Use /debug para investigar."
         );
     }
+
+    console.log("Vídeo encontrado:", videoUrl);
 
     const filename = `${defaultFileName(normalized)}.mp4`;
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
@@ -83,104 +95,32 @@ app.get("/download", async (req, res) => {
       maxRedirects: 5,
       validateStatus: () => true,
     });
-    if (r.status >= 400)
+
+    if (r.status >= 400) {
+      console.error("Falha HTTP ao baixar mídia:", r.status);
       return res.status(r.status).send(`Falha ao baixar mídia (${r.status})`);
+    }
+
     r.data.pipe(res);
   } catch (err) {
     console.error("Erro /download:", err?.message || err);
     res
       .status(err?.response?.status || 500)
-      .send(err?.response?.statusText || err?.message || "Erro ao baixar");
-  }
-});
-
-/* ----------------- Download YouTube (tmp + merge; fallback progressivo) ----------------- */
-// Download YouTube (tmp + merge; fallback progressivo) usando o caminho final do próprio yt-dlp
-app.get("/download-youtube", async (req, res) => {
-  try {
-    const ytUrl = req.query.url;
-    if (!ytUrl)
-      return res
-        .status(400)
-        .send("Use /download-youtube?url=<link do YouTube>");
-
-    const meta = await getYoutubeMeta(ytUrl);
-    const id = meta?.id || String(Date.now());
-    const title = sanitizeFilename(meta?.title || "youtube_video");
-
-    const outBase = path.join(os.tmpdir(), `yt-${id}`);
-
-    const result = await downloadWithYtDlpToFile(ytUrl, outBase); // { ok, filepath, stderr }
-
-    // Se o yt-dlp reportou o caminho final, usa ele
-    let finalPath =
-      result.filepath && fs.existsSync(result.filepath)
-        ? result.filepath
-        : null;
-
-    // Último recurso: procura qualquer arquivo que comece com outBase (exceto .part)
-    if (!finalPath) {
-      const dir = path.dirname(outBase);
-      const baseName = path.basename(outBase);
-      const files = fs
-        .readdirSync(dir)
-        .filter((f) => f.startsWith(baseName) && !f.endsWith(".part"))
-        .map((f) => path.join(dir, f));
-      files.sort(
-        (a, b) => (fs.statSync(b).size || 0) - (fs.statSync(a).size || 0)
+      .send(
+        err?.response?.statusText || err?.message || "Erro ao baixar o vídeo"
       );
-      if (files[0] && fs.statSync(files[0]).size > 0) finalPath = files[0];
-    }
-
-    if (!finalPath) {
-      console.error("yt-dlp stderr:", result.stderr || "(vazio)");
-      return res
-        .status(500)
-        .send("Falha ao baixar/mesclar vídeo (arquivo não encontrado).");
-    }
-
-    // envia com nome bonito (força .mp4 pra baixar padronizado)
-    res.setHeader("Content-Disposition", `attachment; filename="${title}.mp4"`);
-    res.setHeader("Content-Type", "video/mp4");
-
-    const read = fs.createReadStream(finalPath);
-    read.on("error", (e) => {
-      console.error("Erro lendo arquivo:", e);
-      if (!res.headersSent) res.status(500).send("Erro ao ler arquivo.");
-      try {
-        res.end();
-      } catch {}
-    });
-    read.pipe(res);
-
-    const cleanup = async () => {
-      // remove todos os arquivos relacionados a esse download
-      const dir = path.dirname(outBase);
-      const baseName = path.basename(outBase);
-      fs.readdir(dir, (err, list) => {
-        if (err) return;
-        list
-          .filter((f) => f.startsWith(baseName))
-          .forEach((f) => {
-            fs.promises.unlink(path.join(dir, f)).catch(() => {});
-          });
-      });
-    };
-    res.on("finish", cleanup);
-    res.on("close", cleanup);
-  } catch (err) {
-    console.error("Erro /download-youtube:", err?.message || err);
-    res.status(500).send(err?.message || "Erro ao processar vídeo do YouTube.");
   }
 });
 
-/* ----------------- Debug IG ----------------- */
+/** Rota de debug: mostra o que foi encontrado para o post */
 app.get("/debug", async (req, res) => {
   try {
     const postUrl = req.query.url;
     if (!postUrl) return res.status(400).send("Use /debug?url=<link>");
 
     const normalized = normalizePostUrl(postUrl);
+    console.log("Debug IG para:", normalized);
+
     const variants = [
       normalized,
       normalized + "embed/captioned/",
@@ -198,14 +138,21 @@ app.get("/debug", async (req, res) => {
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.end(JSON.stringify(out, null, 2));
   } catch (err) {
+    console.error("Erro /debug:", err?.message || err);
     res.status(500).send(err?.message || "Erro no debug");
   }
 });
 
-/* ----------------- Listen ----------------- */
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(`Server on :${PORT}`);
-});
+// sobe servidor
+try {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(
+      `IG Downloader (apenas Instagram) rodando em http://localhost:${PORT}`
+    );
+  });
+} catch (err) {
+  console.error("Erro ao chamar app.listen:", err);
+}
 
 /* ================= IG helpers (legado) ================= */
 // coloque no topo das helpers do YouTube
@@ -238,6 +185,7 @@ function defaultFileName(url) {
   }
 }
 async function fetchHtml(url) {
+  console.log("Buscando HTML IG:", url);
   const r = await axios.get(url, {
     headers: IG_HEADERS,
     timeout: 60000,
@@ -339,7 +287,7 @@ function extractFromHtml(html) {
     } catch {}
   }
 
-  // f) Busca em scripts inline
+  // f) scripts inline
   const rxList = [
     /"video_versions"\s*:\s*\[\s*\{[^}]*"url"\s*:\s*"([^"]+)"/,
     /"playable_url_quality_hd"\s*:\s*"([^"]+)"/,
@@ -358,7 +306,7 @@ function extractFromHtml(html) {
     }
   }
 
-  // g) dash_manifest (último recurso)
+  // g) dash_manifest (MPD) → último recurso
   const dash = html.match(/"dash_manifest"\s*:\s*"([^"]+)"/);
   if (dash) {
     try {
