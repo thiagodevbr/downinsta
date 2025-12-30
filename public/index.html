@@ -1,119 +1,178 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
   <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>download insta</title>
+    <!-- Google tag (gtag.js) -->
+    <script
+      async
+      src="https://www.googletagmanager.com/gtag/js?id=G-89G8VW9NY7"
+    ></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        dataLayer.push(arguments);
+      }
+      gtag("js", new Date());
+
+      gtag("config", "G-89G8VW9NY7");
+    </script>
+
+    <meta charset="UTF-8" />
+    <title>Download Instagram</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <style>
-      html,
-      body {
-        height: 100%;
+      * {
+        box-sizing: border-box;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+          sans-serif;
       }
       body {
         margin: 0;
-        font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Inter,
-          Arial, sans-serif;
+        padding: 0;
+        background: #0f172a;
+        color: #e5e7eb;
         display: flex;
         align-items: center;
         justify-content: center;
-        background: #0f172a;
-        color: #e2e8f0;
+        min-height: 100vh;
       }
       .card {
-        width: min(620px, 92vw);
-        background: #111827;
+        background: #020617;
+        border-radius: 14px;
+        padding: 24px 20px 20px;
+        max-width: 420px;
+        width: 100%;
+        box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
         border: 1px solid #1f2937;
-        border-radius: 16px;
-        padding: 24px;
-        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
       }
       h1 {
-        font-size: 18px;
-        margin: 0 0 14px;
-      }
-      p.hint {
-        margin: 0 0 16px;
-        opacity: 0.8;
-        font-size: 14px;
-      }
-      form {
+        font-size: 20px;
+        margin: 0 0 6px;
         display: flex;
-        gap: 10px;
+        align-items: center;
+        gap: 8px;
+      }
+      h1 span.ig {
+        font-size: 22px;
+      }
+      p.sub {
+        margin: 0 0 18px;
+        font-size: 13px;
+        color: #9ca3af;
+      }
+      label {
+        font-size: 13px;
+        color: #d1d5db;
+        display: block;
+        margin-bottom: 6px;
       }
       input[type="url"] {
-        flex: 1;
-        padding: 12px 14px;
-        border-radius: 10px;
-        border: 1px solid #334155;
-        background: #0b1220;
-        color: #e2e8f0;
+        width: 100%;
+        padding: 10px 12px;
+        border-radius: 8px;
+        border: 1px solid #374151;
+        background: #020617;
+        color: #e5e7eb;
+        font-size: 14px;
         outline: none;
       }
+      input[type="url"]::placeholder {
+        color: #6b7280;
+      }
+      input[type="url"]:focus {
+        border-color: #4f46e5;
+        box-shadow: 0 0 0 1px #4f46e5;
+      }
+      .row {
+        margin-top: 12px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        justify-content: space-between;
+      }
       button {
-        padding: 12px 16px;
-        border-radius: 10px;
-        border: 0;
-        cursor: pointer;
+        border: none;
+        border-radius: 999px;
+        padding: 9px 18px;
+        font-size: 14px;
         font-weight: 600;
-        background: #22c55e;
-        color: #052e12;
+        cursor: pointer;
+        background: linear-gradient(90deg, #ec4899, #f97316, #eab308);
+        color: #020617;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
       }
-      button:hover {
-        filter: brightness(1.05);
+      button:active {
+        transform: translateY(1px);
+        filter: brightness(0.95);
       }
-      .ex {
+      .hint {
+        font-size: 11px;
+        color: #6b7280;
+        margin-top: 8px;
+        line-height: 1.4;
+      }
+      .hint code {
+        font-size: 11px;
+        background: #020617;
+        padding: 1px 4px;
+        border-radius: 4px;
+        border: 1px solid #111827;
+      }
+      .debug-link {
         margin-top: 10px;
-        font-size: 12px;
-        opacity: 0.75;
+        font-size: 11px;
+        color: #9ca3af;
       }
-      .ex a {
-        color: #93c5fd;
+      .debug-link a {
+        color: #60a5fa;
         text-decoration: none;
+      }
+      .debug-link a:hover {
+        text-decoration: underline;
       }
     </style>
   </head>
   <body>
     <div class="card">
-      <h1>Baixar vídeo</h1>
-      <p class="hint">
-        Cole a URL pública do seu <strong>Reel/Post</strong> e clique em Baixar.
+      <h1>
+        <span class="ig">📸</span>
+        <span>Downloader de Reels (Instagram)</span>
+      </h1>
+      <p class="sub">
+        Cole o link público do reel/post do seu Instagram e baixe o vídeo em
+        MP4. (Apenas posts públicos.)
       </p>
 
-      <form
-        method="GET"
-        action="/download"
-        onsubmit="return handleSubmit(event)"
-      >
+      <form method="GET" action="/download">
+        <label for="url">Link do Instagram</label>
         <input
+          type="url"
           id="url"
           name="url"
-          type="url"
-          placeholder="https://www.instagram.com/reel/SEU_CODE/"
+          placeholder="https://www.instagram.com/reel/XXXXXXXXXXX/"
           required
         />
-        <button type="submit">Baixar</button>
+
+        <div class="row">
+          <span></span>
+          <button type="submit">⬇️ Baixar vídeo</button>
+        </div>
+
+        <p class="hint">
+          Dica: abra o reel no navegador, clique em compartilhar &gt; copiar
+          link e cole aqui. Depois é só clicar em <strong>Baixar vídeo</strong>
+          e o download inicia automático.
+        </p>
       </form>
-      <div class="ex">
-        Ex.: <code>https://www.instagram.com/reel/abcdefghij/</code>
+
+      <div class="debug-link">
+        Problema em algum link?
+        <br />
+        Você pode inspecionar o que o servidor enxergou acessando
+        <code>/debug?url=SEU_LINK_AQUI</code>
+        ou montando a URL manualmente no navegador.
       </div>
-      <p class="ex">
-        Dica: se abrir uma nova aba com o MP4, use “Salvar como…”.
-      </p>
     </div>
-
-    <script>
-      function handleSubmit(e) {
-        // deixa o GET normal acontecer (abre download em nova aba) se o usuário usar Ctrl/⌘+Enter
-        if (e.submitter && e.submitter.dataset.inline === "1") return true;
-
-        // força abrir em nova aba para facilitar o download
-        e.preventDefault();
-        const url = document.getElementById("url").value.trim();
-        if (!url) return;
-        const target = `/download?url=${encodeURIComponent(url)}`;
-        window.open(target, "_blank");
-        return false;
-      }
-    </script>
   </body>
 </html>

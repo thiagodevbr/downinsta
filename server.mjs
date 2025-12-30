@@ -1,18 +1,20 @@
+// server.mjs — versão só Instagram, com logs de diagnóstico
 import express from "express";
 import axios from "axios";
 import { JSDOM } from "jsdom";
 import path from "path";
 import { fileURLToPath } from "url";
-import open from "open";
+
+console.log("Iniciando servidor Instagram...");
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-const PORT = process.env.PORT || 3000;
+const PORT = Number(process.env.PORT || 3000);
 
 /** Headers mais realistas (imitando navegador) */
-const HEADERS = {
+const IG_HEADERS = {
   "User-Agent":
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
   Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -30,23 +32,38 @@ const HEADERS = {
   "sec-ch-ua-platform": '"Windows"',
 };
 
+// logs de erro globais (pra nada morrer silencioso)
+process.on("unhandledRejection", (err) =>
+  console.error("unhandledRejection:", err)
+);
+process.on("uncaughtException", (err) =>
+  console.error("uncaughtException:", err)
+);
+
+// arquivos estáticos
 app.use(express.static(path.join(__dirname, "public")));
 
-/** Rota raiz */
+// healthcheck
+app.get("/health", (_req, res) => res.send("ok"));
+
+// home
 app.get("/", (_req, res) => {
   res.sendFile(path.join(__dirname, "public", "index.html"));
 });
 
-/** Rota de download */
+/** Rota de download (apenas Instagram) */
 app.get("/download", async (req, res) => {
   try {
     const postUrl = req.query.url;
     if (!postUrl) return res.status(400).send("Faltou o parâmetro ?url=");
 
     const normalized = normalizePostUrl(postUrl);
+    console.log("Download IG solicitado:", normalized);
+
     const videoUrl = await findVideoUrl(normalized);
 
     if (!videoUrl) {
+      console.log("Nenhum vídeo encontrado para:", normalized);
       return res
         .status(404)
         .send(
@@ -54,35 +71,45 @@ app.get("/download", async (req, res) => {
         );
     }
 
+    console.log("Vídeo encontrado:", videoUrl);
+
     const filename = `${defaultFileName(normalized)}.mp4`;
     res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
+    res.setHeader("Content-Type", "video/mp4");
 
     const r = await axios.get(videoUrl, {
       responseType: "stream",
-      headers: HEADERS,
+      headers: IG_HEADERS,
       timeout: 60000,
       maxRedirects: 5,
       validateStatus: () => true,
     });
+
     if (r.status >= 400) {
+      console.error("Falha HTTP ao baixar mídia:", r.status);
       return res.status(r.status).send(`Falha ao baixar mídia (${r.status})`);
     }
+
     r.data.pipe(res);
   } catch (err) {
-    console.error("Erro /download:", err?.message);
+    console.error("Erro /download:", err?.message || err);
     res
       .status(err?.response?.status || 500)
-      .send(err?.response?.statusText || err?.message || "Erro ao baixar");
+      .send(
+        err?.response?.statusText || err?.message || "Erro ao baixar o vídeo"
+      );
   }
 });
 
-/** Rota de debug: mostra o que foi encontrado */
+/** Rota de debug: mostra o que foi encontrado para o post */
 app.get("/debug", async (req, res) => {
   try {
     const postUrl = req.query.url;
     if (!postUrl) return res.status(400).send("Use /debug?url=<link>");
 
     const normalized = normalizePostUrl(postUrl);
+    console.log("Debug IG para:", normalized);
+
     const variants = [
       normalized,
       normalized + "embed/captioned/",
@@ -100,17 +127,21 @@ app.get("/debug", async (req, res) => {
     res.setHeader("Content-Type", "application/json; charset=utf-8");
     res.end(JSON.stringify(out, null, 2));
   } catch (err) {
+    console.error("Erro /debug:", err?.message || err);
     res.status(500).send(err?.message || "Erro no debug");
   }
 });
 
-app.listen(PORT, async () => {
-  const url = `http://localhost:${PORT}`;
-  console.log(`IG Downloader rodando em ${url}`);
-  try {
-    await open(url);
-  } catch {}
-});
+// sobe servidor
+try {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(
+      `IG Downloader (apenas Instagram) rodando em http://localhost:${PORT}`
+    );
+  });
+} catch (err) {
+  console.error("Erro ao chamar app.listen:", err);
+}
 
 /* ----------------- helpers ----------------- */
 
@@ -136,8 +167,9 @@ function defaultFileName(url) {
 }
 
 async function fetchHtml(url) {
+  console.log("Buscando HTML IG:", url);
   const r = await axios.get(url, {
-    headers: HEADERS,
+    headers: IG_HEADERS,
     timeout: 60000,
     maxRedirects: 5,
     validateStatus: () => true,
@@ -149,7 +181,6 @@ async function fetchHtml(url) {
 }
 
 async function findVideoUrl(postUrl) {
-  // tenta em ordem: normal, embed, locale
   const candidates = [
     postUrl,
     postUrl + "embed/captioned/",
@@ -183,7 +214,7 @@ function probeHtml(html) {
   const jsonLd = [...doc.querySelectorAll('script[type="application/ld+json"]')]
     .map((n) => n.textContent?.trim())
     .filter(Boolean)
-    .slice(0, 3); // limita a 3 blocos
+    .slice(0, 3);
 
   const scripts = [...doc.querySelectorAll("script")]
     .map((n) => n.textContent?.trim())
@@ -192,10 +223,7 @@ function probeHtml(html) {
   const textSample = (s) =>
     s ? (s.length > 1000 ? s.slice(0, 1000) + "..." : s) : null;
 
-  // tenta extrair semelhante ao extractor
   const videoUrl = extractFromHtml(html);
-
-  // pega primeira ocorrência de objetos grandes que costumam conter mídia
   const bigJson = scripts.find((t) =>
     /video_versions|playable_url|video_url|dash_manifest/.test(t)
   );
@@ -248,8 +276,7 @@ function extractFromHtml(html) {
     } catch {}
   }
 
-  // f) Busca em scripts inline: video_versions, playable_url(_quality_hd), video_url
-  // video_versions":[{"type":101,"url":"..."}]
+  // f) scripts inline
   const rxList = [
     /"video_versions"\s*:\s*\[\s*\{[^}]*"url"\s*:\s*"([^"]+)"/,
     /"playable_url_quality_hd"\s*:\s*"([^"]+)"/,
@@ -268,7 +295,7 @@ function extractFromHtml(html) {
     }
   }
 
-  // g) dash_manifest (MPD) → como último recurso, às vezes contém URLs .mp4 segmentadas
+  // g) dash_manifest (MPD) → último recurso
   const dash = html.match(/"dash_manifest"\s*:\s*"([^"]+)"/);
   if (dash) {
     try {
